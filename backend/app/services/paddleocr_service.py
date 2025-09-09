@@ -6,6 +6,7 @@ import logging
 import numpy as np
 import cv2
 from typing import List, Tuple, Optional, Dict, Any
+from difflib import SequenceMatcher
 from pathlib import Path
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
@@ -85,12 +86,30 @@ class PaddleOCRService:
                 ocr_config = get_ocr_config('advertisement')
                 logger.info("✅ Конфигурация OCR загружена успешно")
                 
-                # Упрощаем конфигурацию - убираем потенциально проблемные параметры
-                # СТАБИЛЬНАЯ конфигурация по умолчанию — доверяем PaddleOCR выбор моделей
-                safe_config = {
+                # СТАБИЛЬНАЯ конфигурация по умолчанию, но передаём дет-параметры если есть
+                safe_config: Dict[str, Any] = {
                     'lang': ocr_config.get('lang', 'ru'),
                     'use_angle_cls': True,
                 }
+                # Передаём агрессивные параметры детектора, чтобы лучше ловить чёрный рядом с красным
+                for k in ['det_db_thresh', 'det_db_box_thresh', 'det_db_unclip_ratio', 'det_limit_side_len', 'det_limit_type']:
+                    if k in ocr_config:
+                        safe_config[k] = ocr_config[k]
+                
+                # Опционально используем нашу кастомную модель распознавания/детектора
+                rec_dir = ocr_config.get('rec_model_dir')
+                if rec_dir:
+                    # Если указан rec_model_dir (inference), НЕ переопределяем архитектуру/словарь — берём из inference.yml
+                    safe_config['rec_model_dir'] = rec_dir
+                else:
+                    # Если inference не указан — можно использовать явные алгоритм/словарь
+                    if ocr_config.get('rec_algorithm'):
+                        safe_config['rec_algorithm'] = ocr_config.get('rec_algorithm')
+                    if ocr_config.get('rec_char_dict_path'):
+                        safe_config['rec_char_dict_path'] = ocr_config.get('rec_char_dict_path')
+                if ocr_config.get('det_model_dir'):
+                    safe_config['det_model_dir'] = ocr_config.get('det_model_dir')
+                
                 ocr_config = safe_config
                 logger.info("🔄 Используем СУПЕР агрессивную конфигурацию")
                 
@@ -103,19 +122,17 @@ class PaddleOCRService:
                 }
             
             logger.info("🚀 Инициализация PaddleOCR с переданной конфигурацией...")
-            # Логируем только доступные ключи
-            for k in ['lang', 'use_angle_cls', 'det_db_thresh', 'det_db_box_thresh', 'det_db_unclip_ratio', 'det_limit_side_len', 'det_limit_type']:
+            for k in ['lang', 'use_angle_cls', 'det_db_thresh', 'det_db_box_thresh', 'det_db_unclip_ratio', 'det_limit_side_len', 'det_limit_type', 'rec_model_dir', 'det_model_dir']:
                 if k in ocr_config:
                     logger.info(f"  - {k}: {ocr_config.get(k)}")
             
-            # Создаем PaddleOCR с агрессивными настройками
             logger.info("🔄 Создание PaddleOCR с агрессивными настройками...")
             logger.info(f"📋 Конфигурация: {ocr_config}")
             
             try:
                 self.ocr = PaddleOCR(**ocr_config)
                 logger.info("✅ PaddleOCR объект создан с агрессивными настройками")
-                logger.info("✅ Агрессивные настройки применены")
+                logger.info("✅ Агрессивные настройки детектора применены")
                 
             except Exception as create_error:
                 logger.error(f"❌ Ошибка создания PaddleOCR объекта: {str(create_error)}")
@@ -154,38 +171,21 @@ class PaddleOCRService:
             # Делаем тестовый вызов для проверки работоспособности
             logger.info("🧪 Тестируем PaddleOCR...")
             try:
-                # Создаем тестовое изображение с текстом
                 test_image = np.ones((200, 400, 3), dtype=np.uint8) * 255
-                # Добавляем простой черный текст
                 cv2.putText(test_image, "TEST", (50, 100), cv2.FONT_HERSHEY_SIMPLEX, 2, (0, 0, 0), 3)
                 logger.info("🖼️ Создано тестовое изображение 200x400 с текстом 'TEST'")
                 
-                # Проверяем что у объекта есть метод predict
                 if not hasattr(self.ocr, 'ocr') or not callable(getattr(self.ocr, 'ocr', None)):
                     logger.error("❌ У объекта PaddleOCR нет метода ocr")
                     self.ocr = None
                     return
                 
                 logger.info("✅ Метод ocr найден, делаем тестовый вызов...")
-                # PaddleOCR 3.x: ocr(img) без аргументов
                 test_result = self.ocr.ocr(test_image)
                 logger.info(f"✅ PaddleOCR тест прошел успешно, результат: {type(test_result)}")
-                
-                # Проверяем что тест действительно нашел текст
-                if test_result and len(test_result) > 0 and test_result[0]:
-                    logger.info(f"✅ Тест найден текст: {len(test_result[0])} областей")
-                    for i, detection in enumerate(test_result[0]):
-                        if len(detection) >= 2 and len(detection[1]) >= 2:
-                            text = detection[1][0]
-                            conf = detection[1][1]
-                            logger.info(f"  - Область {i+1}: '{text}' (уверенность: {conf:.3f})")
-                else:
-                    logger.warning("⚠️ Тест не нашел текст - возможно проблема с настройками")
-                
             except Exception as test_error:
                 logger.error(f"❌ PaddleOCR тест не прошел: {str(test_error)}")
                 logger.error(f"💡 Тип ошибки теста: {type(test_error).__name__}")
-                logger.error(f"🔍 Детали теста: {repr(test_error)}")
                 self.ocr = None
                 return
             
@@ -257,9 +257,8 @@ class PaddleOCRService:
         """
         if not PADDLEOCR_AVAILABLE:
             return None
-        # Используем уже инициализированный основной OCR
         return self.ocr
-
+    
     def _create_image_variants(self, image: np.ndarray) -> List[np.ndarray]:
         """Создание 10 самых эффективных вариантов изображения для агрессивного поиска текста"""
         try:
@@ -414,10 +413,10 @@ class PaddleOCRService:
             try:
                 hsv = cv2.cvtColor(image, cv2.COLOR_RGB2HSV)
                 h, s, v = cv2.split(hsv)
-                # Маски красного (две дуги по кругу оттенков)
-                lower_red1 = np.array([0, 80, 40], dtype=np.uint8)
+                # Маски красного (две дуги по кругу оттенков), ослабленные пороги S/V
+                lower_red1 = np.array([0, 30, 20], dtype=np.uint8)
                 upper_red1 = np.array([10, 255, 255], dtype=np.uint8)
-                lower_red2 = np.array([170, 80, 40], dtype=np.uint8)
+                lower_red2 = np.array([170, 30, 20], dtype=np.uint8)
                 upper_red2 = np.array([180, 255, 255], dtype=np.uint8)
                 mask1 = cv2.inRange(hsv, lower_red1, upper_red1)
                 mask2 = cv2.inRange(hsv, lower_red2, upper_red2)
@@ -445,6 +444,21 @@ class PaddleOCRService:
                     variants.append(up_th_rgb)
                 except Exception:
                     pass
+
+                # Сильное вычитание красного: усиливаем (G+B) и подавляем R
+                try:
+                    r = image[:, :, 0].astype(np.int16)
+                    g = image[:, :, 1].astype(np.int16)
+                    b = image[:, :, 2].astype(np.int16)
+                    red_sub = (g + b) - (0.8 * r)
+                    red_sub = np.clip(red_sub, 0, 255).astype(np.uint8)
+                    # Усилим контраст и бинаризуем
+                    red_sub_enh = cv2.convertScaleAbs(red_sub, alpha=1.8, beta=10)
+                    red_sub_th = cv2.adaptiveThreshold(red_sub_enh, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY, 31, 7)
+                    red_sub_rgb = cv2.cvtColor(red_sub_th, cv2.COLOR_GRAY2RGB)
+                    variants.append(red_sub_rgb)
+                except Exception:
+                    pass
             except:
                 pass
 
@@ -465,6 +479,18 @@ class PaddleOCRService:
                 variants.append(unsharp)
             except:
                 pass
+
+            # 16. Канал K из CMYK (эмулируем): 255 - max(R,G,B), затем CLAHE + бинаризация
+            try:
+                k_channel = 255 - np.max(image, axis=2)
+                k_channel = k_channel.astype(np.uint8)
+                clahe_k = cv2.createCLAHE(clipLimit=4.0, tileGridSize=(8, 8))
+                k_enh = clahe_k.apply(k_channel)
+                k_th = cv2.adaptiveThreshold(k_enh, 255, cv2.ADAPTIVE_THRESH_MEAN_C, cv2.THRESH_BINARY, 31, 5)
+                k_rgb = cv2.cvtColor(k_th, cv2.COLOR_GRAY2RGB)
+                variants.append(k_rgb)
+            except Exception:
+                pass
             
             logger.info(f"✅ Создано {len(variants)} вариантов для OCR")
             return variants
@@ -478,6 +504,32 @@ class PaddleOCRService:
         print("🚀 ПРИНУДИТЕЛЬНЫЙ ВЫВОД: _run_ocr_sync НАЧАЛСЯ")
         logger.info("🚀 === НАЧАЛО _run_ocr_sync ===")
         try:
+            # Безопасная нормализация альфа-канала: RGBA/LA → RGB на белый фон
+            try:
+                if isinstance(image, np.ndarray) and len(image.shape) == 3 and image.shape[2] == 4:
+                    # image: RGBA, dtype uint8
+                    alpha = image[:, :, 3].astype(np.float32) / 255.0
+                    rgb = image[:, :, :3].astype(np.float32)
+                    # Компоновка на белый: out = rgb*alpha + 255*(1-alpha)
+                    for c in range(3):
+                        rgb[:, :, c] = rgb[:, :, c] * alpha + 255.0 * (1.0 - alpha)
+                    image = np.clip(rgb, 0, 255).astype(np.uint8)
+                elif isinstance(image, np.ndarray) and len(image.shape) == 2:
+                    # grayscale → RGB
+                    image = cv2.cvtColor(image, cv2.COLOR_GRAY2RGB)
+                elif isinstance(image, np.ndarray) and len(image.shape) == 3 and image.shape[2] == 3:
+                    # already RGB, keep
+                    pass
+            except Exception:
+                # Фолбэк: приводим к uint8 RGB, если возможно
+                try:
+                    if len(image.shape) == 2:
+                        image = cv2.cvtColor(image, cv2.COLOR_GRAY2RGB)
+                    elif len(image.shape) == 3 and image.shape[2] >= 3:
+                        image = image[:, :, :3]
+                    image = image.astype(np.uint8)
+                except Exception:
+                    pass
             print("🚀 ПРИНУДИТЕЛЬНЫЙ ВЫВОД: Запуск PaddleOCR анализа...")
             logger.info("🔍 Запуск PaddleOCR анализа...")
             logger.info(f"🖼️ Размер изображения: {image.shape}")
@@ -527,7 +579,7 @@ class PaddleOCRService:
                         try:
                             text = str(item.get('text', '')).strip()
                             conf = float(item.get('confidence', 0.0))
-                            bbox = item.get('bbox', [[0,0],[100,0],[100,100],[0,100]])
+                            bbox = item.get('bbox', [[0, 0], [100, 0], [100, 100], [0, 100]])
                             if text and conf > 0:
                                 all_texts.append(text)
                                 all_bboxes.append(bbox)
@@ -542,17 +594,17 @@ class PaddleOCRService:
                     logger.warning(f"⚠️ Ошибка обработки варианта #{i+1}: {str(e)}")
                     continue
             
-            # ДОПОЛНИТЕЛЬНЫЙ ПРОХОД временно отключён для ускорения первого ответа
-            # try:
-            #     extra_texts, extra_bboxes, extra_confs = self._detect_black_text_lines(image)
-            #     for txt, bb, cf in zip(extra_texts, extra_bboxes, extra_confs):
-            #         all_texts.append(txt)
-            #         all_bboxes.append(bb)
-            #         all_confidences.append(cf)
-            #     logger.info(f"➕ Extra pass (dark lines): добавлено {len(extra_texts)} строк")
-            # except Exception as extra_err:
-            #     logger.warning(f"⚠️ Extra pass (dark lines) ошибка: {str(extra_err)}")
-
+            # Дополнительный проход по тёмным строкам (ускоренный, без второго OCR-инстанса)
+            try:
+                extra_texts, extra_bboxes, extra_confs = self._detect_black_text_lines(image)
+                for txt, bb, cf in zip(extra_texts, extra_bboxes, extra_confs):
+                    all_texts.append(txt)
+                    all_bboxes.append(bb)
+                    all_confidences.append(cf)
+                logger.info(f"➕ Extra pass (dark lines): добавлено {len(extra_texts)} строк")
+            except Exception as extra_err:
+                logger.warning(f"⚠️ Extra pass (dark lines) ошибка: {str(extra_err)}")
+            
             # Убираем дубликаты, оставляя лучшую уверенность для каждого уникального текста
             unique_texts = {}
             print(f"🚀 ПРИНУДИТЕЛЬНЫЙ ВЫВОД: === ОБЪЕДИНЕНИЕ РЕЗУЛЬТАТОВ ===")
@@ -578,13 +630,68 @@ class PaddleOCRService:
                 logger.info(f"  📝 Текст #{i+1}: '{text}' (уверенность: {info['confidence']:.3f})")
                 print(f"🚀 ПРИНУДИТЕЛЬНЫЙ ВЫВОД: Уникальный текст #{i+1}: '{text}' (уверенность: {info['confidence']:.3f})")
             
+            # Кластеризация похожих строк и фильтрация одиночных коротких токенов
+            def _norm_text(s: str) -> str:
+                s = s.lower().strip()
+                return ''.join(ch for ch in s if ch.isalnum() or ch.isspace())
+
+            items = [
+                {'text': t, 'bbox': info['bbox'], 'confidence': info['confidence']}
+                for t, info in unique_texts.items()
+            ]
+            groups: List[Dict[str, Any]] = []
+            for it in items:
+                placed = False
+                n = _norm_text(it['text'])
+                for g in groups:
+                    rep = g['rep']
+                    sim = SequenceMatcher(None, _norm_text(rep['text']), n).ratio()
+                    if sim >= 0.82:
+                        g['items'].append(it)
+                        # выбираем представителя: длиннее → предпочтительнее; затем по уверенности
+                        cand = rep
+                        if len(it['text']) > len(rep['text']) or (len(it['text']) == len(rep['text']) and it['confidence'] > rep['confidence']):
+                            cand = it
+                        g['rep'] = cand
+                        placed = True
+                        break
+                if not placed:
+                    groups.append({'rep': it, 'items': [it]})
+
+            has_long = any(len(g['rep']['text']) >= 3 for g in groups)
+            reps = []
+            for g in groups:
+                rep = g['rep']
+                if has_long and len(rep['text']) <= 1:
+                    # отбрасываем одиночные символы, если есть полноценные строки
+                    continue
+                reps.append(rep)
+
+            # Слияние близких представителей между группами (вторая стадия)
+            merged_reps: List[Dict[str, Any]] = []
+            for rep in reps:
+                merged = False
+                for i, m in enumerate(merged_reps):
+                    sim = SequenceMatcher(None, _norm_text(rep['text']), _norm_text(m['text'])).ratio()
+                    if sim >= 0.82:
+                        # оставляем более длинный/уверенный
+                        better = m
+                        if len(rep['text']) > len(m['text']) or (len(rep['text']) == len(m['text']) and rep['confidence'] > m['confidence']):
+                            better = rep
+                        merged_reps[i] = better
+                        merged = True
+                        break
+                if not merged:
+                    merged_reps.append(rep)
+
+            reps = merged_reps
+
             # Создаем объединенный результат (или пустой список для дальнейшей диагностики)
-            if len(unique_texts) == 0:
+            if len(reps) == 0:
                 logger.info("ℹ️ OCR не выделил уникальные строки, продолжаем с пустым результатом для диагностики")
                 ocr_result = []
             else:
-                ocr_result = [[unique_texts[text]['bbox'], [text, unique_texts[text]['confidence']]] 
-                             for text in unique_texts.keys()]
+                ocr_result = [[rep['bbox'], [rep['text'], rep['confidence']]] for rep in reps]
             
             print(f"🚀 ПРИНУДИТЕЛЬНЫЙ ВЫВОД: === ИТОГОВЫЙ ОБЪЕДИНЕННЫЙ РЕЗУЛЬТАТ ===")
             print(f"🚀 ПРИНУДИТЕЛЬНЫЙ ВЫВОД: Всего уникальных текстов: {len(unique_texts)}")
@@ -698,6 +805,13 @@ class PaddleOCRService:
             
             print(f"🚀 ПРИНУДИТЕЛЬНЫЙ ВЫВОД: Результат анализа множественных шрифтов: {multiple_fonts}")
             
+            # Предварительная геометрическая дедупликация регионов
+            pruned_regions = self._prune_overlapping_regions(text_regions)
+            
+            # Текст в порядке чтения (слева-направо, сверху-вниз)
+            reading_lines, reading_full = self._build_reading_order_text(pruned_regions)
+            print(f"🚀 ПРИНУДИТЕЛЬНЫЙ ВЫВОД: Текст в порядке чтения:\n{reading_full}")
+            
             # Формируем результат
             result = {
                 'has_text': has_text,
@@ -707,6 +821,8 @@ class PaddleOCRService:
                 'text_content': text_content,
                 'regions_count': len(text_regions),
                 'ocr_boxes': text_regions,
+                'reading_order_text': reading_full,
+                'reading_order_lines': reading_lines,
                 'error': None if has_text else "OCR нашел текст, но он не прошел проверку качества"
             }
             
@@ -731,13 +847,13 @@ class PaddleOCRService:
         texts: List[str] = []
         bboxes: List[List[List[int]]] = []
         confs: List[float] = []
-
+        
         # 1) Убираем красный, чтобы не мешал
         try:
             hsv = cv2.cvtColor(image, cv2.COLOR_RGB2HSV)
-            lower_red1 = np.array([0, 80, 40], dtype=np.uint8)
+            lower_red1 = np.array([0, 30, 20], dtype=np.uint8)
             upper_red1 = np.array([10, 255, 255], dtype=np.uint8)
-            lower_red2 = np.array([170, 80, 40], dtype=np.uint8)
+            lower_red2 = np.array([170, 30, 20], dtype=np.uint8)
             upper_red2 = np.array([180, 255, 255], dtype=np.uint8)
             mask1 = cv2.inRange(hsv, lower_red1, upper_red1)
             mask2 = cv2.inRange(hsv, lower_red2, upper_red2)
@@ -776,7 +892,8 @@ class PaddleOCRService:
         # 3) Горизонтальная проекция для поиска полос
         proj = np.sum(line_mask > 0, axis=1)
         h, w = closed.shape
-        line_threshold = max(8, int(0.015 * w))
+        # Снижаем порог полосы, чтобы ловить короткие тёмные строки
+        line_threshold = max(6, int(0.008 * w))
         bands: List[Tuple[int, int]] = []
         in_band = False
         band_start = 0
@@ -792,7 +909,6 @@ class PaddleOCRService:
 
         # 4) Для каждой полосы получаем кроп, увеличиваем и прогоняем OCR
         for (y1, y2) in bands:
-            # защитимся от слишком тонких полос
             if y2 - y1 < 10:
                 continue
             pad = 4
@@ -834,17 +950,94 @@ class PaddleOCRService:
                                 y = int(pt[1] / float(scale)) + int(y1p)
                                 transformed_bbox.append([x, y])
                         else:
-                            # аварийно используем границы полосы
                             transformed_bbox = [[0, y1p], [w - 1, y1p], [w - 1, y2p], [0, y2p]]
                     except Exception:
                         transformed_bbox = [[0, y1p], [w - 1, y1p], [w - 1, y2p], [0, y2p]]
 
-                    # Фильтр: кириллица + мягкий порог уверенности + отбрасываем очень короткие токены
                     has_cyr = any(1040 <= ord(c) <= 1103 for c in text)
-                    if text and len(text) >= 3 and has_cyr and conf >= 0.45:
+                    # Снижаем порог уверенности, чтобы не терять тонкий чёрный
+                    if text and len(text) >= 2 and has_cyr and conf >= 0.25:
                         texts.append(text)
                         bboxes.append(transformed_bbox)
                         confs.append(conf)
+            except Exception:
+                continue
+
+        # 5) Дополнительный режим: поиск локальных компонент по контурам на line_mask
+        try:
+            contours, _ = cv2.findContours(line_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        except Exception:
+            contours = []
+
+        for cnt in contours:
+            try:
+                x, y, ww, hh = cv2.boundingRect(cnt)
+                if ww < 14 or hh < 8:
+                    continue
+                # Отфильтруем слишком узкие или слишком высокие регионы
+                aspect = ww / float(hh)
+                if aspect < 1.0 or aspect > 30.0:
+                    continue
+                # Плотность «тёмных» пикселей внутри прямоугольника
+                roi_mask = line_mask[y:y+hh, x:x+ww]
+                if roi_mask.size == 0:
+                    continue
+                density = float(np.mean(roi_mask > 0))
+                if density < 0.10:
+                    continue
+
+                pad = 4
+                x1 = max(0, x - pad)
+                y1 = max(0, y - pad)
+                x2 = min(w - 1, x + ww + pad)
+                y2 = min(h - 1, y + hh + pad)
+                crop_rgb = no_red[y1:y2, x1:x2, :]
+                if crop_rgb.size == 0:
+                    continue
+
+                # Апскейл и мягкая предобработка
+                scale = 4
+                crop_up = cv2.resize(crop_rgb, (max(8, (x2 - x1) * scale), max(8, (y2 - y1) * scale)), interpolation=cv2.INTER_LANCZOS4)
+                try:
+                    lab = cv2.cvtColor(crop_up, cv2.COLOR_RGB2LAB)
+                    l = lab[:, :, 0]
+                    clahe2 = cv2.createCLAHE(clipLimit=3.0, tileGridSize=(8, 8))
+                    l_enh = clahe2.apply(l)
+                    l_th = cv2.adaptiveThreshold(l_enh, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY_INV, 31, 5)
+                    crop_pre = cv2.cvtColor(l_th, cv2.COLOR_GRAY2RGB)
+                except Exception:
+                    crop_pre = crop_up
+
+                crop_bgr = cv2.cvtColor(crop_pre, cv2.COLOR_RGB2BGR)
+                ocr_engine = self._get_loose_ocr() or self.ocr
+                ocr_res = ocr_engine.ocr(crop_bgr)
+                parsed = self._normalize_ocr_result(ocr_res)
+                for item in parsed:
+                    try:
+                        text = str(item.get('text', '')).strip()
+                        conf = float(item.get('confidence', 0.0))
+                        raw_bbox = item.get('bbox')
+                        # Преобразуем bbox в координаты исходного изображения
+                        transformed_bbox = []
+                        try:
+                            if isinstance(raw_bbox, (list, tuple)) and len(raw_bbox) >= 4 and isinstance(raw_bbox[0], (list, tuple)):
+                                for pt in raw_bbox:
+                                    xx = int(pt[0] / float(scale)) + int(x1)
+                                    yy = int(pt[1] / float(scale)) + int(y1)
+                                    transformed_bbox.append([xx, yy])
+                            else:
+                                transformed_bbox = [[x1, y1], [x2, y1], [x2, y2], [x1, y2]]
+                        except Exception:
+                            transformed_bbox = [[x1, y1], [x2, y1], [x2, y2], [x1, y2]]
+
+                        has_cyr = any(1040 <= ord(c) <= 1103 for c in text)
+                        has_digit = any(c.isdigit() for c in text)
+                        if text and len(text) >= 2 and (has_cyr or has_digit) and conf >= 0.22:
+                            texts.append(text)
+                            bboxes.append(transformed_bbox)
+                            confs.append(conf)
+                    except Exception:
+                        continue
             except Exception:
                 continue
 
@@ -1022,16 +1215,272 @@ class PaddleOCRService:
                 'y_max': 0
             }
     
+    def _build_reading_order_text(self, text_regions: List[Dict[str, Any]]) -> Tuple[List[str], str]:
+        """Собирает текст в порядке чтения (слева-направо, сверху-вниз) с дедупликацией
+        перекрывающихся или почти одинаковых фрагментов. Возвращает кортеж:
+        (список строк, полный текст)."""
+        try:
+            if not text_regions:
+                return [], ""
+
+            safe_regions: List[Dict[str, Any]] = []
+            for r in text_regions:
+                try:
+                    text = str(r.get('text', '') or '').strip()
+                    if not text:
+                        continue
+                    x_min = int(r.get('x_min', 0) or 0)
+                    y_min = int(r.get('y_min', 0) or 0)
+                    height = int(r.get('height', 0) or 0)
+                    y_max = int(r.get('y_max', y_min + height))
+                    x_max = int(r.get('x_max', x_min + int(r.get('width', 0) or max(20, height * 3))))
+                    width = max(1, x_max - x_min)
+                    if height <= 0:
+                        height = max(1, y_max - y_min)
+                    conf = float(r.get('confidence', 0.0) or 0.0)
+                    safe_regions.append({'text': text, 'x_min': x_min, 'x_max': x_max, 'y_min': y_min, 'height': height, 'width': width, 'confidence': conf})
+                except Exception:
+                    continue
+
+            if not safe_regions:
+                return [], ""
+
+            safe_regions.sort(key=lambda rr: (rr['y_min'], rr['x_min']))
+
+            heights = [rr['height'] for rr in safe_regions if rr['height'] > 0]
+            median_h = float(np.median(np.array(heights, dtype=float))) if heights else 20.0
+            row_thresh = max(12.0, 0.6 * median_h)
+
+            lines: List[List[Dict[str, Any]]] = []
+            current_line: List[Dict[str, Any]] = []
+            current_y: Optional[int] = None
+
+            for rr in safe_regions:
+                if current_y is None:
+                    current_y = rr['y_min']
+                    current_line = [rr]
+                    continue
+                if abs(rr['y_min'] - current_y) <= row_thresh:
+                    current_line.append(rr)
+                else:
+                    current_line.sort(key=lambda a: a['x_min'])
+                    lines.append(current_line)
+                    current_line = [rr]
+                    current_y = rr['y_min']
+
+            if current_line:
+                current_line.sort(key=lambda a: a['x_min'])
+                lines.append(current_line)
+
+            def _norm(s: str) -> str:
+                s = s.lower().strip()
+                return ''.join(ch for ch in s if ch.isalnum() or ch.isspace())
+
+            # 1) Горизонтальное объединение фрагментов внутри каждой строки
+            line_items: List[Dict[str, Any]] = []
+            for ln in lines:
+                merged: List[Dict[str, Any]] = []
+                for cand in ln:
+                    placed = False
+                    for idx, prev in enumerate(merged):
+                        left = max(prev['x_min'], cand['x_min'])
+                        right = min(prev['x_max'], cand['x_max'])
+                        overlap = max(0, right - left)
+                        union = (prev['x_max'] - prev['x_min']) + (cand['x_max'] - cand['x_min']) - overlap
+                        iou_h = (overlap / union) if union > 0 else 0.0
+                        sim = SequenceMatcher(None, _norm(prev['text']), _norm(cand['text'])).ratio()
+                        close_x = abs(cand['x_min'] - prev['x_min']) <= max(10, int(0.25 * max(prev['width'], cand['width'])))
+                        if iou_h >= 0.35 or (sim >= 0.75 and close_x):
+                            choose_prev = prev['confidence'] >= cand['confidence'] and len(prev['text']) >= len(cand['text'])
+                            merged[idx] = prev if choose_prev else cand
+                            placed = True
+                            break
+                    if not placed:
+                        merged.append(cand)
+                merged.sort(key=lambda a: a['x_min'])
+                # Очистка токенов внутри строки от одиночных «вклеек» и дублей
+                tokens = [m['text'].strip() for m in merged if m['text'].strip()]
+                # 1) Удаляем одиночные символы между двумя одинаковыми словами
+                cleaned: List[str] = []
+                for i, t in enumerate(tokens):
+                    nt = _norm(t)
+                    to_skip = False
+                    if len(nt) <= 1 and 0 < i < len(tokens) - 1:
+                        if SequenceMatcher(None, _norm(tokens[i-1]), _norm(tokens[i+1])).ratio() >= 0.9:
+                            to_skip = True
+                    if not to_skip:
+                        cleaned.append(t)
+                # 2) Убираем соседние дубли
+                deduped: List[str] = []
+                for t in cleaned:
+                    if deduped and _norm(deduped[-1]) == _norm(t):
+                        continue
+                    deduped.append(t)
+                # 3) Если осталось два очень похожих слова — оставляем более длинное
+                if len(deduped) == 2 and SequenceMatcher(None, _norm(deduped[0]), _norm(deduped[1])).ratio() >= 0.9:
+                    deduped = [deduped[0] if len(deduped[0]) >= len(deduped[1]) else deduped[1]]
+                text_line = ' '.join(deduped)
+                x_min_line = min(m['x_min'] for m in merged)
+                x_max_line = max(m['x_max'] for m in merged)
+                y_min_line = int(np.median(np.array([m['y_min'] for m in merged], dtype=float)))
+                h_line = int(np.median(np.array([m['height'] for m in merged], dtype=float)))
+                conf_line = float(np.mean([m['confidence'] for m in merged]) if merged else 0.0)
+                line_items.append({'text': text_line, 'x_min': x_min_line, 'x_max': x_max_line, 'y_min': y_min_line, 'height': h_line, 'confidence': conf_line})
+
+            # 2) Вертикальное склеивание соседних строк, если это одна фраза (малый зазор и выравнивание по X)
+            line_items.sort(key=lambda it: (it['y_min'], it['x_min']))
+            merged_lines: List[Dict[str, Any]] = []
+            for item in line_items:
+                if not merged_lines:
+                    merged_lines.append(item)
+                    continue
+                prev = merged_lines[-1]
+                vgap = item['y_min'] - prev['y_min']
+                width_ref = max(prev['x_max'] - prev['x_min'], item['x_max'] - item['x_min'])
+                aligned = abs(item['x_min'] - prev['x_min']) <= max(20, int(0.3 * width_ref))
+                if vgap <= max(prev['height'], item['height']) * 1.0 and aligned:
+                    # Если строки почти одинаковые по тексту — не дублируем, оставляем более длинную/уверенную
+                    if SequenceMatcher(None, _norm(prev['text']), _norm(item['text'])).ratio() >= 0.9:
+                        if len(item['text']) > len(prev['text']):
+                            prev['text'] = item['text']
+                    else:
+                        prev['text'] = (prev['text'] + ' ' + item['text']).strip()
+                    prev['x_min'] = min(prev['x_min'], item['x_min'])
+                    prev['x_max'] = max(prev['x_max'], item['x_max'])
+                    prev['y_min'] = min(prev['y_min'], item['y_min'])
+                    prev['height'] = int((prev['height'] + item['height']) / 2)
+                    prev['confidence'] = max(prev['confidence'], item['confidence'])
+                else:
+                    merged_lines.append(item)
+
+            # 3) Удаление повторов: оставляем единственную самую длинную строку,
+            # если все строки почти одинаковы (для случая одного слова)
+            if len(merged_lines) >= 1:
+                texts_sorted = sorted([ln['text'].strip() for ln in merged_lines if ln['text'].strip()], key=len, reverse=True)
+                if texts_sorted:
+                    longest = texts_sorted[0]
+                    # Если другие строки очень похожи на самую длинную — берём только её
+                    similar_count = sum(1 for t in texts_sorted[1:] if SequenceMatcher(None, _norm(t), _norm(longest)).ratio() >= 0.9)
+                    if similar_count >= max(0, len(texts_sorted) - 1):
+                        line_texts = [longest]
+                        full_text = longest
+                        return line_texts, full_text
+
+            # Обычная дедупликация
+            final_lines: List[str] = []
+            seen: List[str] = []
+            for ln in merged_lines:
+                t = ln['text'].strip()
+                if not t:
+                    continue
+                n = _norm(t)
+                if any(SequenceMatcher(None, n, s).ratio() >= 0.92 for s in seen):
+                    continue
+                seen.append(n)
+                final_lines.append(t)
+
+            line_texts = final_lines
+            full_text = '\n'.join(line_texts)
+            return line_texts, full_text
+        except Exception as e:
+            logger.warning(f"⚠️ Не удалось собрать текст в порядке чтения: {str(e)}")
+            try:
+                fallback = [str(r.get('text', '')).strip() for r in text_regions if str(r.get('text', '')).strip()]
+                return [' '.join(fallback)], ' '.join(fallback)
+            except Exception:
+                return [], ""
+
+    def _prune_overlapping_regions(self, text_regions: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """Удаляет дублирующиеся регионы по перекрытию и похожести текста.
+        Сохраняет наиболее уверенную/широкую версию."""
+        try:
+            if not text_regions:
+                return []
+
+            normalized: List[Dict[str, Any]] = []
+            for r in text_regions:
+                try:
+                    text = str(r.get('text', '') or '').strip()
+                    if not text:
+                        continue
+                    x_min = int(r.get('x_min', 0) or 0)
+                    y_min = int(r.get('y_min', 0) or 0)
+                    x_max = int(r.get('x_max', x_min + int(r.get('width', 0) or 0)))
+                    y_max = int(r.get('y_max', y_min + int(r.get('height', 0) or 0)))
+                    conf = float(r.get('confidence', 0.0) or 0.0)
+                    width = max(1, x_max - x_min)
+                    normalized.append({
+                        'text': text,
+                        'x_min': x_min,
+                        'y_min': y_min,
+                        'x_max': x_max,
+                        'y_max': y_max,
+                        'width': width,
+                        'confidence': conf,
+                    })
+                except Exception:
+                    continue
+
+            if not normalized:
+                return []
+
+            # Сильные сначала
+            normalized.sort(key=lambda a: (-a['confidence'], -(a['x_max'] - a['x_min'])))
+            kept: List[Dict[str, Any]] = []
+            kept_norm: List[str] = []
+
+            def _n(s: str) -> str:
+                s = s.lower().strip()
+                return ''.join(ch for ch in s if ch.isalnum() or ch.isspace())
+
+            for cand in normalized:
+                ntext = _n(cand['text'])
+                duplicate = False
+                for idx, prev in enumerate(kept):
+                    xx1 = max(prev['x_min'], cand['x_min'])
+                    yy1 = max(prev['y_min'], cand['y_min'])
+                    xx2 = min(prev['x_max'], cand['x_max'])
+                    yy2 = min(prev['y_max'], cand['y_max'])
+                    inter = max(0, xx2 - xx1) * max(0, yy2 - yy1)
+                    area_p = (prev['x_max'] - prev['x_min']) * (prev['y_max'] - prev['y_min'])
+                    area_c = (cand['x_max'] - cand['x_min']) * (cand['y_max'] - cand['y_min'])
+                    union = area_p + area_c - inter
+                    iou = (inter / union) if union > 0 else 0.0
+                    sim = SequenceMatcher(None, ntext, kept_norm[idx]).ratio()
+                    if iou >= 0.45 or (iou >= 0.25 and sim >= 0.8) or sim >= 0.92:
+                        duplicate = True
+                        break
+                if not duplicate:
+                    kept.append(cand)
+                    kept_norm.append(ntext)
+
+            # Возврат к ожидаемой структуре
+            pruned: List[Dict[str, Any]] = []
+            for k in kept:
+                pruned.append({
+                    'text': k['text'],
+                    'x_min': k['x_min'],
+                    'y_min': k['y_min'],
+                    'x_max': k['x_max'],
+                    'y_max': k['y_max'],
+                    'width': max(1, k['x_max'] - k['x_min']),
+                    'height': max(1, k['y_max'] - k['y_min']),
+                    'confidence': k['confidence'],
+                })
+            return pruned
+        except Exception:
+            return text_regions
+
     def _detect_multiple_fonts_from_regions(self, text_regions: List[Dict]) -> bool:
         """Робастное определение множественных шрифтов. Менее чувствительно к шуму."""
         try:
             logger.info("=== АНАЛИЗ МНОЖЕСТВЕННЫХ ШРИФТОВ (ROBUST) ===")
             logger.info(f"Всего областей для анализа: {len(text_regions)}")
-
+            
             if len(text_regions) < 2:
                 logger.info("Областей < 2 — считаем один шрифт")
                 return False
-
+            
             cfg = get_multiple_fonts_config()
 
             # 0) Жёсткая фильтрация шумов
@@ -1089,7 +1538,7 @@ class PaddleOCRService:
             if height_variation > max(0.7, float(cfg.get('size_variation_threshold', 0.4)) + 0.3):
                 logger.info("✅ Очень большая вариация высот — множественные шрифты")
                 return True
-
+            
             # Простая двухкластерная проверка по высоте (порог 2.0x и поддержка >=3 в каждом)
             h_min = float(np.min(heights_arr))
             h_max = float(np.max(heights_arr))
@@ -1151,8 +1600,8 @@ class PaddleOCRService:
                         met_diff += 1
                     if met_diff >= int(cfg.get('require_metric_count', 2)):
                         logger.info("✅ Кластеры различаются по достаточному числу метрик — множественные шрифты")
-                        return True
-
+                    return True
+            
             # Площади как дополнительный критерий (более строгий порог)
             areas = [float(r.get('area', 0)) for r in filtered if float(r.get('area', 0)) > 100]
             if len(areas) >= 2:
@@ -1161,8 +1610,8 @@ class PaddleOCRService:
                 logger.info(f"Соотношение площадей max/min: {a_ratio:.2f}")
                 if a_ratio > float(cfg.get('area_ratio_threshold', 3.5)):
                     logger.info("✅ Очень разные площади — множественные шрифты")
-                    return True
-
+                return True
+            
             # Дополнительная эвристика: группируем по тексту и сравниваем медианные высоты/плотности
             try:
                 from collections import defaultdict
@@ -1198,16 +1647,16 @@ class PaddleOCRService:
                     logger.info(f"Группы '{a_txt[:12]}...' vs '{b_txt[:12]}...': h_ratio={h_ratio:.2f}, d_diff={d_diff:.2f}")
                     if h_ratio >= float(cfg.get('height_ratio_threshold', 2.0)) or d_diff >= float(cfg.get('density_diff_threshold', 0.12)):
                         logger.info("✅ Различие между самыми частыми строками — множественные шрифты")
-                        return True
+                    return True
             except Exception:
                 pass
-
+            
             if likely_one_font:
                 logger.info("ℹ️ Признаки множественных шрифтов не подтверждены, доминирует один кластер — один шрифт")
                 return False
             logger.info("❌ Признаков множественных шрифтов недостаточно — один шрифт")
             return False
-
+            
         except Exception as e:
             logger.error(f"Ошибка определения множественных шрифтов: {str(e)}")
             return False

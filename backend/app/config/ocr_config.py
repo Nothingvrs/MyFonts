@@ -2,9 +2,22 @@
 Конфигурация PaddleOCR для настройки параметров детекции текста
 """
 import os
+from pathlib import Path
 from typing import Optional
 
 # Основные настройки PaddleOCR
+# Пути к inference-модели и словарю могут быть переданы через окружение
+_REC_MODEL_DIR = os.getenv('OCR_REC_MODEL_DIR') or None
+_DET_MODEL_DIR = os.getenv('OCR_DET_MODEL_DIR') or None
+_CHAR_DICT_PATH = os.getenv('OCR_CHAR_DICT_PATH') or None
+
+# Базовая директория репозитория: .../MyFonts
+_REPO_ROOT = Path(__file__).resolve().parents[4]
+
+# Пути по умолчанию к нашим экспортированным inference-моделям
+_DEFAULT_REC_DIR = _REPO_ROOT / 'PaddleOCR' / 'inference' / 'cyrillic_v3_mobile_banners_fixed'
+_DEFAULT_DET_DIR = _REPO_ROOT / 'PaddleOCR' / 'inference' / 'det_banners'
+
 PADDLEOCR_CONFIG = {
     # Язык и базовые настройки
     'lang': 'ru',                    # Русский язык (включает кириллицу)
@@ -21,7 +34,12 @@ PADDLEOCR_CONFIG = {
     'rec_batch_num': 32,             # Размер батча для распознавания
     'max_text_length': 300,          # Максимальная длина текста в строке
     'rec_algorithm': 'SVTR_LCNet',   # Алгоритм распознавания
-    'rec_char_dict_path': None,      # Используем встроенный словарь
+    # Если указать inference-модель распознавания, PaddleOCR будет использовать её
+    'rec_model_dir': str(_REC_MODEL_DIR or _DEFAULT_REC_DIR),  # Директория с inference (inference.pd*|.json|.yml)
+    # Кастомный детектор баннеров
+    'det_model_dir': str(_DET_MODEL_DIR or _DEFAULT_DET_DIR),
+    # Указываем словарь, соответствующий обучению (для кириллицы)
+    'rec_char_dict_path': _CHAR_DICT_PATH,
 }
 
 # Настройки качества текста
@@ -107,11 +125,12 @@ IMAGE_PREPROCESSING_CONFIG = {
 # Настройки для разных типов изображений
 IMAGE_TYPE_CONFIGS = {
     'advertisement': {
-        'det_db_thresh': 0.0001,         # АБСОЛЮТНЫЙ МИНИМУМ для рекламы
-        'det_db_box_thresh': 0.001,      # АБСОЛЮТНЫЙ МИНИМУМ
-        'det_db_unclip_ratio': 15.0,     # МАКСИМАЛЬНОЕ расширение
-        'min_confidence': 0.0001,        # АБСОЛЮТНЫЙ МИНИМУМ порог
-        'min_avg_confidence': 0.0001,    # АБСОЛЮТНЫЙ МИНИМУМ порог
+        # Вернём более адекватные боевые пороги как вчера (агрессивно, но не экстремально)
+        'det_db_thresh': 0.05,
+        'det_db_box_thresh': 0.10,
+        'det_db_unclip_ratio': 4.0,
+        'min_confidence': 0.20,
+        'min_avg_confidence': 0.15,
     },
     'document': {
         'det_db_thresh': 0.1,            # Умеренно агрессивно для документов

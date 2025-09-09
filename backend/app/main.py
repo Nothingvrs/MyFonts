@@ -198,18 +198,32 @@ async def paddleocr_test(file: UploadFile = File(...)):
         contents = await file.read()
         logger.info(f"📁 Получен файл: {file.filename}, размер: {len(contents)} байт")
         
-        # Загружаем изображение
+        # Загружаем изображение с безопасной компоновкой альфы
         import cv2
         import numpy as np
         from PIL import Image
         import io
-        
-        # Конвертируем bytes в numpy array
-        image = Image.open(io.BytesIO(contents))
-        image_np = np.array(image)
-        
-        if len(image_np.shape) == 3:
-            image_np = cv2.cvtColor(image_np, cv2.COLOR_RGB2BGR)
+
+        pil_img = Image.open(io.BytesIO(contents))
+        try:
+            if pil_img.mode in ('RGBA', 'LA'):
+                base = Image.new('RGBA', pil_img.size, (255, 255, 255, 255))
+                base.paste(pil_img, mask=pil_img.split()[-1])
+                pil_img = base.convert('RGB')
+            elif pil_img.mode == 'P' and 'transparency' in pil_img.info:
+                pil_img = pil_img.convert('RGBA')
+                base = Image.new('RGBA', pil_img.size, (255, 255, 255, 255))
+                base.paste(pil_img, mask=pil_img.split()[-1])
+                pil_img = base.convert('RGB')
+            elif pil_img.mode != 'RGB':
+                pil_img = pil_img.convert('RGB')
+        except Exception:
+            if pil_img.mode != 'RGB':
+                pil_img = pil_img.convert('RGB')
+
+        image_np = np.array(pil_img)
+
+        # Оставляем RGB. PaddleOCRService сам конвертирует варианты в BGR перед вызовом OCR
         
         logger.info(f"🖼️ Изображение загружено: {image_np.shape}")
         

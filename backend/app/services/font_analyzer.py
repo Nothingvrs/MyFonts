@@ -328,13 +328,27 @@ class FontAnalyzer:
         try:
             # Используем PIL для загрузки
             pil_image = Image.open(io.BytesIO(image_bytes))
-            
-            # Конвертируем в RGB если нужно
-            if pil_image.mode != 'RGB':
-                pil_image = pil_image.convert('RGB')
-            
+
+            # Безопасная компоновка альфа-канала на белый фон
+            try:
+                if pil_image.mode in ('RGBA', 'LA'):
+                    base = Image.new('RGBA', pil_image.size, (255, 255, 255, 255))
+                    base.paste(pil_image, mask=pil_image.split()[-1])
+                    pil_image = base.convert('RGB')
+                elif pil_image.mode == 'P' and 'transparency' in pil_image.info:
+                    pil_image = pil_image.convert('RGBA')
+                    base = Image.new('RGBA', pil_image.size, (255, 255, 255, 255))
+                    base.paste(pil_image, mask=pil_image.split()[-1])
+                    pil_image = base.convert('RGB')
+                elif pil_image.mode != 'RGB':
+                    pil_image = pil_image.convert('RGB')
+            except Exception:
+                # На всякий случай приводим к RGB
+                if pil_image.mode != 'RGB':
+                    pil_image = pil_image.convert('RGB')
+
             # Конвертируем в numpy array (RGB для PaddleOCR)
-            cv_image = np.array(pil_image)  # Оставляем RGB формат для PaddleOCR
+            cv_image = np.array(pil_image)
             
             logger.info(f"Изображение загружено: {cv_image.shape}, формат: RGB")
             return cv_image
@@ -935,12 +949,16 @@ class FontAnalyzer:
             density_val = 0.0
         density = max(0.0, min(1.0, density_val))
         
-        # Кириллические особенности
-        cyrillic_features = {
-            'has_cyrillic': ocr_chars['has_cyrillic'],
-            'cyrillic_ratio': 1.0 if ocr_chars['has_cyrillic'] else 0.0,
-            'specific_letters': []
-        }
+        # Кириллические особенности (оцениваем по эвристикам из OCR)
+        try:
+            cyrillic_features = self._estimate_cyrillic_features_from_ocr(
+                has_serifs=has_serifs,
+                stroke_width=stroke_width,
+                contrast=contrast,
+                ocr_chars=ocr_chars
+            )
+        except Exception:
+            cyrillic_features = CyrillicFeatures()
         
         logger.info(f"OCR характеристики шрифта: засечки={has_serifs}, толщина={stroke_width:.1f}, высота={avg_height:.1f}")
         
@@ -966,6 +984,37 @@ class FontAnalyzer:
         stable_sizes = ocr_chars['height_variance'] < ocr_chars['avg_height'] * 0.2
         
         return has_formal_text and stable_sizes
+
+    def _estimate_cyrillic_features_from_ocr(self, has_serifs: bool, stroke_width: float, contrast: float, ocr_chars: dict) -> CyrillicFeatures:
+        """Оценка особенностей кириллицы по эвристикам из OCR.
+        Мягко учитываем наличие засечек, толщину штрихов и контраст.
+        """
+        try:
+            base = 0.5
+            serif_bias = 0.10 if has_serifs else -0.05
+            thickness = float(max(0.0, min(1.0, stroke_width)))
+            contrast_n = float(max(0.0, min(1.0, contrast)))
+            has_cyr = bool(ocr_chars.get('has_cyrillic', True))
+            cyr_bonus = 0.05 if has_cyr else -0.05
+
+            def clamp(v: float) -> float:
+                return max(0.0, min(1.0, v))
+
+            ya_shape = clamp(base + serif_bias + 0.10 * contrast_n + cyr_bonus)
+            zh_shape = clamp(base + serif_bias + 0.05 * contrast_n)
+            fi_shape = clamp(base + 0.20 * thickness + (0.05 if has_serifs else 0.0))
+            shcha_shape = clamp(base + serif_bias + 0.07 * contrast_n)
+            yery_shape = clamp(base + 0.12 * thickness)
+
+            return CyrillicFeatures(
+                ya_shape=ya_shape,
+                zh_shape=zh_shape,
+                fi_shape=fi_shape,
+                shcha_shape=shcha_shape,
+                yery_shape=yery_shape
+            )
+        except Exception:
+            return CyrillicFeatures()
     
     def _detect_serifs(self, binary: np.ndarray) -> bool:
         """Определение наличия засечек"""

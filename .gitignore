@@ -22,3 +22,29 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+## Python / Backend
+# виртуальные окружения
+backend/.venv/
+backend/venv/
+backend/PaddleOCR/.venv/
+.venv/
+venv/
+
+# байткод и кэши
+**/__pycache__/
+**/*.py[cod]
+backend/.pytest_cache/
+backend/.mypy_cache/
+backend/.ruff_cache/
+
+# артефакты и временные файлы
+backend/output/
+backend/uploads/
+backend/.coverage
+backend/htmlcov/
+backend/coverage.xml
+
+# IDE
+backend/.idea/
+backend/.vscode/

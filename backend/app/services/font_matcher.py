@@ -92,8 +92,16 @@ class FontMatcher:
             for font in prefiltered_fonts:
                 try:
                     # УЛУЧШЕННОЕ вычисление совпадения
-                    confidence = self._calculate_enhanced_match(characteristics, font.characteristics, font.category)
+                    enhanced = self._calculate_enhanced_match(characteristics, font.characteristics, font.category)
+                    overall = self._calculate_match(characteristics, font.characteristics)
+                    # Буст за популярность (умеренный)
+                    popularity_boost = min(0.05, max(0.0, float(getattr(font, 'popularity', 0.0)) * 0.03))
+                    # Итоговый скор: мягкая комбинация
+                    confidence = max(0.0, min(1.0, 0.6 * enhanced + 0.35 * overall + popularity_boost))
                     match_details = self._calculate_detailed_match(characteristics, font.characteristics)
+                    match_details['enhanced_score'] = enhanced
+                    match_details['overall_score_legacy'] = overall
+                    match_details['popularity_boost'] = popularity_boost
                     
                     # Дополнительная проверка качества совпадения
                     if confidence >= self.similarity_thresholds['acceptable']:

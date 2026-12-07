@@ -64,13 +64,14 @@ class FontInfo(BaseModel):
     description: Optional[str] = Field(None, description="Описание шрифта")
     license: Optional[str] = Field(None, description="Лицензия")
     download_url: Optional[str] = Field(None, description="Ссылка для скачивания")
+    file_path: Optional[str] = Field(None, description="Путь к физическому файлу шрифта")
 
 
 class FontMatch(BaseModel):
     """Результат сопоставления шрифта"""
     font_info: FontInfo = Field(..., description="Информация о шрифте")
     confidence: float = Field(..., ge=0.0, le=1.0, description="Уверенность в совпадении")
-    match_details: Dict[str, float] = Field(..., description="Детали сопоставления")
+    match_details: Dict[str, Any] = Field(default_factory=dict, description="Детали сопоставления")
 
 
 class FontAnalysisResult(BaseModel):

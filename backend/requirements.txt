@@ -1,19 +1,12 @@
+# MyFonts Backend — CNN font identification
 fastapi==0.104.1
 uvicorn[standard]==0.24.0
 python-multipart==0.0.6
-opencv-python==4.8.0.76
 pillow>=10.0.0
 numpy==1.26.4
-python-jose[cryptography]==3.3.0
-passlib[bcrypt]==1.7.4
-sqlalchemy>=1.4.42,<1.5
-databases[sqlite]==0.8.0
-aiofiles==23.2.1
-aiohttp==3.9.1
 pydantic==2.5.0
-scikit-learn>=1.3.0
-scipy>=1.11.0
-# Обновляем до последних версий согласно документации
-paddlepaddle==2.6.0
-paddleocr==2.8.0
 
+# ML (нужны для inference/обучения)
+# На Windows: pip install torch torchvision --index-url https://download.pytorch.org/whl/cu121
+torch>=2.5.0
+torchvision>=0.20.0

@@ -64,11 +64,6 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({
 			errorMessage.includes('множественные') ||
 			errorMessage.toLowerCase().includes('multiple')
 
-		const isNoText =
-			errorMessage.includes('не обнаружен текст') ||
-			errorMessage.includes('не найден текст') ||
-			errorMessage.toLowerCase().includes('no text')
-
 		const isOcrError =
 			errorMessage.includes('распознавания текста') ||
 			errorMessage.toLowerCase().includes('ocr')

@@ -1,100 +1,68 @@
 # MyFonts Backend
 
-Бэкенд для сервиса определения кириллических шрифтов, построенный на FastAPI с использованием PaddleOCR и OpenCV.
+FastAPI-сервис для определения шрифтов по изображениям с использованием CNN (EfficientNet-B0).
 
-## 🚀 Быстрый запуск
-
-### 1. Установка зависимостей
+## Запуск
 
 ```bash
-pip install -r requirements.txt
+cd E:\MyFonts\MyFonts\backend
+.venv\Scripts\python.exe run.py
 ```
 
-### 2. Запуск сервера
+Сервер: http://localhost:8000
+Документация: http://localhost:8000/docs
 
-#### Для разработки (с автоперезагрузкой):
-
-```bash
-python start_dev.py
-```
-
-#### Для продакшена:
-
-```bash
-python run.py
-```
-
-### 3. Доступ к API
-
-- **Сервер**: http://localhost:8000
-- **Документация**: http://localhost:8000/docs
-- **Альтернативная документация**: http://localhost:8000/redoc
-
-## 🏗️ Структура проекта
+## Структура
 
 ```
 backend/
-├── app/                    # Основное приложение
-│   ├── main.py            # Точка входа FastAPI
-│   ├── models/            # Pydantic модели
-│   ├── services/          # Бизнес-логика
-│   └── database/          # Управление базой данных
-├── uploads/               # Временные файлы загрузок
-├── requirements.txt       # Python зависимости
-├── run.py                 # Основной скрипт запуска
-├── start_dev.py           # Скрипт для разработки
-└── README.md              # Этот файл
+├── app/
+│   ├── main.py                              FastAPI endpoints
+│   ├── services/
+│   │   ├── font_analyzer.py                 Оркестратор анализа
+│   │   ├── font_identifier_service.py       Обёртка над CNN
+│   │   └── font_identifier/                 CNN-модуль
+│   │       ├── inference.py                 Загрузка модели, предсказание
+│   │       ├── train.py                     Обучение
+│   │       ├── generate_dataset.py          Генерация синтетического датасета
+│   │       ├── dataset.py                   Dataset class
+│   │       ├── test_generalization.py       Тест обобщения
+│   │       ├── test_real.py                 Тест на реальных картинках
+│   │       ├── test_synthetic.py            Тест на синтетических
+│   │       ├── weights/                     Веса для продакшена
+│   │       │   └── best_model.pth
+│   │       └── run_*.bat                    Батники для обучения/генерации
+│   └── models/
+│       └── font_models.py                   Pydantic модели
+├── .venv/                                   Python 3.11 + torch + torchvision
+├── assets/fonts/                            5957 TTF/OTF шрифтов
+├── requirements.txt
+└── run.py                                   Запуск сервера
 ```
 
-## 🔧 Основные компоненты
+## API
 
-### FontAnalyzer
+| Endpoint | Method | Описание |
+|---|---|---|
+| `/api/health` | GET | Статус сервера и модели |
+| `/api/analyze-font` | POST | Определение шрифта (multipart/form-data, поле `file`) |
 
-- Анализ изображений с помощью PaddleOCR
-- Извлечение характеристик шрифтов
-- Детекция множественных шрифтов
+## Зависимости
 
-### FontMatcher
+- FastAPI + Uvicorn
+- PyTorch 2.5.1+cu121 (CUDA)
+- torchvision 0.20.1+cu121
+- Pillow, NumPy
 
-- Сопоставление характеристик шрифтов
-- Поиск похожих шрифтов в базе данных
-- Ранжирование результатов по сходству
+## Обучение
 
-### FontDatabase
+```bash
+# Генерация датасета
+.venv\Scripts\python.exe -m app.services.font_identifier.generate_dataset --num-families 100 --samples-per-family 20000 --fresh
 
-- Управление локальной базой шрифтов
-- Интеграция с Google Fonts API
-- Кэширование популярных шрифтов
+# Обучение
+.venv\Scripts\python.exe -m app.services.font_identifier.train --resume --epochs 50 --target-acc 95.0 --batch-size 32 --num-workers 2
+```
 
-## 📊 API Endpoints
-
-- `POST /api/analyze-font` - Анализ шрифта по изображению
-- `GET /api/fonts` - Список всех шрифтов
-- `GET /api/fonts/{id}` - Информация о конкретном шрифте
-- `GET /api/fonts/search/{query}` - Поиск шрифтов
-- `GET /api/health` - Проверка здоровья API
-
-## 🎯 Особенности
-
-- **PaddleOCR оптимизация** для кириллицы
-- **Асинхронная архитектура** для высокой производительности
-- **Fallback механизмы** при ошибках OCR
-- **Умная детекция** множественных шрифтов
-- **Гибридная база данных** (локальная + Google Fonts)
-
-## 🐛 Отладка
-
-При возникновении проблем:
-
-1. Проверьте, что все зависимости установлены
-2. Убедитесь, что PaddleOCR работает корректно
-3. Проверьте логи сервера
-4. Используйте `/api/health` для диагностики
-
-## 📝 Требования
-
-- Python 3.8+
-- PaddleOCR
-- OpenCV
-- FastAPI
-- Uvicorn
+Чекпоинты сохраняются в `D:\MyFonts_checkpoints\`.
+Веса для продакшена: `font_identifier/weights/best_model.pth` (копировать вручную).

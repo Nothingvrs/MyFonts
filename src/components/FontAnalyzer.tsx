@@ -152,8 +152,8 @@ const FontAnalyzer: React.FC<FontAnalyzerProps> = ({
 						<div className='text-green-700'>
 							<strong>🇷🇺 Сервис для кириллических шрифтов готов</strong>
 							<p className='text-sm mt-1'>
-								Специализированный анализ русских шрифтов с помощью PaddleOCR и
-								ИИ. Первый сервис для определения кириллических шрифтов!
+								CNN-модель (EfficientNet) определяет кириллический шрифт по
+								скриншоту. Первый сервис для определения русских шрифтов!
 							</p>
 						</div>
 					</div>

@@ -23,28 +23,36 @@ dist-ssr
 *.sln
 *.sw?
 
-## Python / Backend
-# виртуальные окружения
-backend/.venv/
-backend/venv/
-backend/PaddleOCR/.venv/
+# Python / Backend
 .venv/
 venv/
-
-# байткод и кэши
 **/__pycache__/
 **/*.py[cod]
-backend/.pytest_cache/
-backend/.mypy_cache/
-backend/.ruff_cache/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
 
-# артефакты и временные файлы
-backend/output/
+# Secrets and local config
+.env
+.env.*
+!.env.example
+
+# Артефакты, загрузки, датасеты
 backend/uploads/
+backend/output/
 backend/.coverage
 backend/htmlcov/
 backend/coverage.xml
 
-# IDE
-backend/.idea/
-backend/.vscode/
+# Шрифты (1.6 ГБ) — локально, не в git
+backend/assets/fonts/
+
+# Тяжёлые чекпоинты обучения (не прод-веса)
+*.ckpt
+D:/MyFonts_checkpoints/
+
+# Прод-веса модели оставляем в git (best_model.pth, ~16 МБ)
+!backend/app/services/font_identifier/weights/best_model.pth
+
+# Скриншоты/тестовые картинки — по необходимости
+.playwright-cli/

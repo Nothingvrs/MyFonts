@@ -1,108 +1,118 @@
-# 🇷🇺 MyFonts - Первый сервис определения кириллических шрифтов
+# MyFonts — определение кириллических шрифтов по изображению
 
-**Уникальный сервис** для автоматического определения русских и кириллических шрифтов по изображениям с помощью PaddleOCR и ИИ.
+Веб-сервис: пользователь загружает скриншот с текстом — модель возвращает топ-5 шрифтовых семейств с оценкой уверенности.
 
-> 🎯 **Первый в мире** специализированный сервис для кириллических шрифтов!
+Специализация — **кириллица**. Обычный OCR с русскими шрифтами справляется плохо, поэтому вместо распознавания текста здесь **CNN-классификация** (EfficientNet-B0) с multi-scale patch extraction и weighted voting.
 
-## ✨ Особенности
+## Результаты
 
-- 🖼️ **Загрузка изображений** - Drag & Drop интерфейс
-- 🔍 **PaddleOCR для кириллицы** - Оптимизированное распознавание русского текста
-- 🇷🇺 **100% кириллица** - Работаем ТОЛЬКО с русскими и кириллическими шрифтами
-- 🎯 **Топ-10 совпадений** - Ранжированные результаты по схожести с кириллическими шрифтами
-- 🌐 **5 источников шрифтов** - Google Fonts, Adobe Fonts, Font Squirrel, DaFont, MyFonts
-- ⚡ **Быстрый анализ** - Результат за секунды
+| Метрика | Значение |
+|---|---|
+| Модель | EfficientNet-B0 (ImageNet pretrained) |
+| Классы | 20 шрифтовых семейств |
+| Val accuracy | **94%** |
+| Новые фразы (generalization) | **93.4%** top-1 / **98.4%** top-3 |
 
-## 🚀 Быстрый запуск
+Обученные семейства: Roboto, Exo2, PFEncoreSansPro, LytigaPro, MazzardM, Montserrat, NoahHead, Noah, Piazzolla, AlumniSans, FiraSans, Bitter, Qanelas, NoahGrotesque, Gilroy, MazzardH, NoahText, DINPro, MazzardL и др.
 
-### Простой способ:
+## Как запустить
+
+Нужны: Node 20+, Python 3.11+, GPU (CUDA) для инференса/обучения.
 
 ```bash
+cd MyFonts
+npm install
+
+# backend: Python 3.11 + torch/torchvision (см. backend/requirements.txt)
+cd backend
+python -m venv .venv
+.venv\Scripts\pip install -r requirements.txt
+.venv\Scripts\pip install torch torchvision --index-url https://download.pytorch.org/whl/cu121
+
+# из корня — backend + frontend
 npm start
 ```
 
-### Или через batch файл:
+- Фронтенд: http://localhost:5173
+- API: http://localhost:8000 (docs: `/docs`)
 
-```bash
-start.bat
-```
+Веса модели: `backend/app/services/font_identifier/weights/best_model.pth`.
 
-### Ручной запуск:
-
-```bash
-# Фронтенд (порт 5173)
-npm run dev
-
-# Бэкенд (порт 8000)
-npm run backend
-```
-
-## 📋 Требования
-
-- **Node.js** 20+
-- **Python** 3.8+
-- **pip** для установки Python зависимостей
-
-## 🛠️ Первичная настройка
-
-1. **Установка зависимостей фронтенда:**
-
-   ```bash
-   npm install
-   ```
-
-2. **Установка зависимостей бэкенда:**
-
-   ```bash
-   cd backend
-   pip install -r requirements.txt
-   ```
-
-3. **Запуск бэкенда:**
-
-   ```bash
-   # Для разработки (с автоперезагрузкой)
-   python start_dev.py
-
-   # Или для продакшена
-   python run.py
-   ```
-
-## 🌐 Доступ к приложению
-
-- **Фронтенд:** http://localhost:5173
-- **Бэкенд API:** http://localhost:8000
-- **API документация:** http://localhost:8000/docs
-
-## 🏗️ Архитектура
+## Архитектура
 
 ```
 MyFonts/
-├── 📁 src/               # React + TypeScript + Vite
-│   ├── components/       # UI компоненты
-│   └── services/         # API клиент
-├── 📁 backend/           # Python + FastAPI
-│   ├── app/services/     # PaddleOCR + OpenCV анализ шрифтов
-│   ├── app/models/       # Pydantic модели данных
-│   ├── app/database/     # База данных шрифтов + Google Fonts API
-│   ├── run.py            # Основной скрипт запуска
-│   └── start_dev.py      # Скрипт для разработки
+├── src/                          React 19 + TypeScript + Vite + Tailwind
+│   ├── components/               ImageUploader, FontAnalyzer, ResultsDisplay, LottieScanner
+│   └── services/apiClient.ts
+└── backend/                      FastAPI + PyTorch
+    ├── app/
+    │   ├── main.py               API endpoints
+    │   ├── services/
+    │   │   ├── font_analyzer.py              оркестратор
+    │   │   ├── font_identifier_service.py    обёртка над CNN
+    │   │   └── font_identifier/              ML-модуль
+    │   │       ├── inference.py              загрузка весов, предсказание
+    │   │       ├── train.py                  обучение
+    │   │       ├── generate_dataset.py       синтетический датасет
+    │   │       └── weights/best_model.pth    прод-веса
+    │   └── models/font_models.py
+    ├── assets/fonts/             TTF/OTF коллекция (1.6 ГБ, не в git)
+    ├── requirements.txt
+    └── run.py
 ```
 
-## 🔧 Технологии
+### Пайплайн определения
 
-**Фронтенд:**
+1. Фронт отправляет изображение на `POST /api/analyze-font`
+2. `FontIdentifierService` грузит EfficientNet-B0 из `weights/best_model.pth`
+3. `inference.py` режет картинку на multi-scale patches (0.5×–1.5× от 224)
+4. Softmax по батчу патчей → weighted average (крупные сcales весомее)
+5. Топ-5 семейств с confidence (0–1) → UI с прогресс-барами
 
-- React 19 + TypeScript
-- TailwindCSS для стилей
-- React-Dropzone для загрузки
-- Vite для сборки
+## API
 
-**Бэкенд:**
+| Endpoint | Method | Описание |
+|---|---|---|
+| `/api/health` | GET | статус сервера и модели |
+| `/api/analyze-font` | POST | multipart `file` → топ-5 шрифтов |
 
-- FastAPI (Python) - современный веб-фреймворк
-- PaddleOCR - оптимизированное распознавание кириллического текста
-- OpenCV - анализ изображений и компьютерное зрение
-- PIL/Pillow - обработка изображений
-- NumPy - математические вычисления
-- scikit-learn - машинное обучение для сопоставления шрифтов
+```json
+{
+  "success": true,
+  "message": "Found 5 font matches",
+  "matches": [
+    {
+      "font_info": { "name": "Roboto", "category": "sans-serif", "cyrillic_support": true },
+      "confidence": 0.95,
+      "match_details": { "method": "cnn_classifier" }
+    }
+  ],
+  "processing_time": 0.45
+}
+```
+
+## Обучение
+
+Датасет генерируется синтетически из TTF/OTF (`backend/assets/fonts/`).
+
+```bash
+# генерация (20 семейств × 10K картинок)
+backend/app/services/font_identifier/run_generate.bat
+
+# обучение EfficientNet-B0
+backend/app/services/font_identifier/run_train.bat
+
+# масштабирование: EfficientNet-B2, 500 семейств
+backend/app/services/font_identifier/run_train_b2_500.bat
+```
+
+Датасет и чекпоинты обучения живут вне репозитория (`D:\MyFonts_dataset`, `D:\MyFonts_checkpoints`).
+
+## Технологии
+
+**Frontend:** React 19, TypeScript, TailwindCSS 4, Vite, react-dropzone, lottie-web
+
+**Backend:** FastAPI, PyTorch (EfficientNet-B0/B2), Pillow, NumPy
+
+**ML:** синтетический датасет → EfficientNet (ImageNet) → multi-scale patch inference + weighted voting

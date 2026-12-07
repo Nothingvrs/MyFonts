@@ -117,7 +117,6 @@ class ApiClient {
 					: Number.isFinite(envTimeout) && envTimeout > 0
 					? envTimeout
 					: undefined
-			const controller = effTimeout ? new AbortSignal.constructor() : undefined
 			let response: Response
 			if (effTimeout) {
 				const ac = new AbortController()

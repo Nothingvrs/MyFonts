@@ -12,18 +12,12 @@ const FontAnalyzer: React.FC<FontAnalyzerProps> = ({
 	onAnalysisStart,
 	onAnalysisComplete,
 }) => {
-	const [imageUrl, setImageUrl] = useState<string | null>(null)
 	const [isServerConnected, setIsServerConnected] = useState<boolean | null>(
 		null
 	)
-	const [connectionError, setConnectionError] = useState<string>('')
 	const [isPending, setIsPending] = useState<boolean>(false)
 
 	useEffect(() => {
-		// Создаем URL для отображения изображения
-		const url = URL.createObjectURL(image)
-		setImageUrl(url)
-
 		// Проверяем подключение к backend серверу
 		const checkBackendConnection = async () => {
 			try {
@@ -33,25 +27,16 @@ const FontAnalyzer: React.FC<FontAnalyzerProps> = ({
 
 				if (isConnected) {
 					console.log('✅ Backend сервер доступен')
-					setConnectionError('')
 				} else {
 					console.log('❌ Backend сервер недоступен')
-					setConnectionError(
-						'Backend сервер не отвечает. Убедитесь, что он запущен на http://localhost:8000'
-					)
 				}
 			} catch (error) {
 				console.error('Ошибка при проверке подключения:', error)
 				setIsServerConnected(false)
-				setConnectionError('Ошибка подключения к серверу')
 			}
 		}
 
 		checkBackendConnection()
-
-		return () => {
-			URL.revokeObjectURL(url)
-		}
 	}, [image])
 
 	const analyzeImage = async () => {
@@ -113,77 +98,31 @@ const FontAnalyzer: React.FC<FontAnalyzerProps> = ({
 	}
 
 	return (
-		<div className='my-8'>
-			<div className='card text-center'>
-				<h3 className='text-xl font-semibold text-gray-800 mb-6'>
-					Загруженное изображение:
-				</h3>
-				{imageUrl && (
-					<img
-						src={imageUrl}
-						alt='Uploaded'
-						className='max-w-full max-h-96 lg:max-h-[500px] xl:max-h-[600px] mx-auto rounded-lg shadow-md mb-6 object-contain'
-					/>
-				)}
-				{/* Показываем статус подключения к серверу */}
-				{isServerConnected === null && (
-					<div className='mb-4 p-3 bg-blue-100 border border-blue-300 rounded-lg'>
-						<div className='flex items-center gap-2'>
-							<div className='w-4 h-4 border-2 border-blue-500 border-t-transparent rounded-full animate-spin'></div>
-							<span className='text-blue-700'>
-								Проверяем подключение к серверу...
+		<div className='my-8 text-center'>
+			<button
+				onClick={analyzeImage}
+				disabled={!isServerConnected || isPending}
+				className={`text-lg px-8 py-3 rounded-lg font-semibold border-2 border-white transition-colors duration-200 ${
+					isServerConnected && !isPending
+						? 'bg-white text-green-800 shadow-md hover:bg-green-50 hover:shadow-lg'
+						: 'bg-white/20 text-white/60 border-white/30 cursor-not-allowed'
+				}`}
+			>
+				{isServerConnected ? (
+					isPending ? (
+						<span className='inline-flex items-center gap-2'>
+							<span className='w-4 h-4 border-2 border-green-700 border-t-transparent rounded-full animate-spin'></span>
+							<span>
+								Анализируем изображение. Дождитесь окончания анализа…
 							</span>
-						</div>
-					</div>
-				)}
-
-				{isServerConnected === false && (
-					<div className='mb-4 p-3 bg-red-100 border border-red-300 rounded-lg'>
-						<div className='text-red-700'>
-							<strong>⚠️ Backend сервер недоступен</strong>
-							<p className='text-sm mt-1'>{connectionError}</p>
-							<p className='text-sm mt-1'>Будут использованы демо-данные.</p>
-						</div>
-					</div>
-				)}
-
-				{isServerConnected === true && (
-					<div className='mb-4 p-3 bg-green-100 border border-green-300 rounded-lg'>
-						<div className='text-green-700'>
-							<strong>🇷🇺 Сервис для кириллических шрифтов готов</strong>
-							<p className='text-sm mt-1'>
-								CNN-модель (EfficientNet) определяет кириллический шрифт по
-								скриншоту. Первый сервис для определения русских шрифтов!
-							</p>
-						</div>
-					</div>
-				)}
-
-				<button
-					onClick={analyzeImage}
-					disabled={!isServerConnected || isPending}
-					className={`text-lg px-8 py-3 ${
-						isServerConnected && !isPending
-							? 'btn-primary'
-							: 'bg-gray-400 text-white cursor-not-allowed rounded-lg font-semibold'
-					}`}
-				>
-					{isServerConnected ? (
-						isPending ? (
-							<span className='inline-flex items-center gap-2'>
-								<span className='w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin'></span>
-								<span>
-									Анализируем изображение. Дождитесь окончания анализа…
-								</span>
-							</span>
-						) : (
-							'🔬 Анализировать шрифт (AI)'
-						)
+						</span>
 					) : (
-						'Проверяем сервер...'
-					)}
-				</button>
-			</div>
+						'🔬 Анализировать шрифт (AI)'
+					)
+				) : (
+					'Проверяем сервер...'
+				)}
+			</button>
 		</div>
 	)
 }

@@ -151,7 +151,7 @@ function getFallbackAnimation() {
 						},
 						st: {
 							ty: 'st',
-							c: { a: 0, k: [0.29, 0.54, 0.98, 1] },
+							c: { a: 0, k: [0.13, 0.77, 0.37, 1] },
 							w: { a: 0, k: 4 },
 							lc: 2,
 							lj: 2,

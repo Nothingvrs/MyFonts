@@ -100,24 +100,24 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({
 							: 'Текст не обнаружен'}
 					</h3>
 					<p className='text-gray-600 mb-4'>{errorMessage}</p>
-					<div className='bg-blue-50 border border-blue-200 rounded-lg p-4 text-left max-w-md mx-auto'>
-						<h4 className='font-medium text-blue-800 mb-2'>💡 Рекомендации:</h4>
+					<div className='bg-green-50 border border-green-200 rounded-lg p-4 text-left max-w-md mx-auto'>
+						<h4 className='font-medium text-green-800 mb-2'>💡 Рекомендации:</h4>
 						{isMultipleFonts ? (
-							<ul className='text-sm text-blue-700 space-y-1'>
+							<ul className='text-sm text-green-700 space-y-1'>
 								<li>• Обрежьте изображение, оставив только один шрифт</li>
 								<li>• Используйте изображение с однородным текстом</li>
 								<li>• Избегайте заголовков с разными шрифтами</li>
 								<li>• Загрузите отдельные изображения для каждого шрифта</li>
 							</ul>
 						) : isOcrError ? (
-							<ul className='text-sm text-blue-700 space-y-1'>
+							<ul className='text-sm text-green-700 space-y-1'>
 								<li>• Попробуйте другое изображение</li>
 								<li>• Убедитесь, что изображение не повреждено</li>
 								<li>• Используйте изображения в формате PNG или JPG</li>
 								<li>• Проверьте, что изображение содержит текст</li>
 							</ul>
 						) : (
-							<ul className='text-sm text-blue-700 space-y-1'>
+							<ul className='text-sm text-green-700 space-y-1'>
 								<li>• Убедитесь, что изображение содержит четкий текст</li>
 								<li>• Попробуйте изображение с более контрастным текстом</li>
 								<li>• Используйте изображения с кириллическими символами</li>
@@ -177,7 +177,7 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({
 						className='font-card hover:shadow-xl transition-all duration-300 hover:-translate-y-1'
 					>
 						<div className='flex items-center gap-3 mb-4'>
-							<span className='bg-blue-500 text-white text-sm font-bold px-3 py-1 rounded-full'>
+							<span className='bg-green-600 text-white text-sm font-bold px-3 py-1 rounded-full'>
 								#{index + 1}
 							</span>
 							<h3 className='text-lg font-semibold text-gray-800 flex-1'>
@@ -185,7 +185,7 @@ const ResultsDisplay: React.FC<ResultsDisplayProps> = ({
 							</h3>
 							{result.font_info?.cyrillic_support && (
 								<span
-									className='text-blue-500 text-sm'
+									className='text-green-600 text-sm'
 									title='Поддержка кириллицы'
 								>
 									🇷🇺
